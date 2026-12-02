@@ -141,11 +141,13 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                 const SizedBox(height: 12),
                 TextButton(
                   onPressed: _useDemoEmail,
-                  child: const Text('Use reviewer email (admin@test.com)'),
+                  child: const Text(
+                    'Use reviewer email (admin@test.com) and password Admin@1234',
+                  ),
                 ),
                 const SizedBox(height: 16),
                 const Text(
-                  'Demo reviewer access: request the admin login from the candidate.',
+                  'Demo reviewer',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12, color: AppColors.body),
                 ),
