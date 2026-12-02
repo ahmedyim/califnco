@@ -1,6 +1,6 @@
 """
-Daily product post:
-1. Picks the next unposted product from products.csv
+Dynamic product post:
+1. Picks unposted products from products.csv (POSTS_PER_RUN per run, in order or at random)
 2. Writes an AI caption with hashtags (Groq)
 3. Generates a product image (Pollinations.ai, no key needed)
 4. Saves image and caption to output/
@@ -8,7 +8,7 @@ Daily product post:
 6. Saves the post to Firestore collection 'dailyPosts' (FIREBASE_SYNC=1)
 7. Publishes to Instagram via the Graph API (only when DRY_RUN=0)
 8. Posts the same image and caption to WhatsApp Status via WAHA (WHATSAPP_STATUS=1)
-9. Marks the product as posted with today's date
+9. Marks each product as posted only after it succeeds
 """
 
 import base64
@@ -16,6 +16,7 @@ import csv
 import datetime
 import logging
 import os
+import random
 import sys
 import time
 import urllib.parse
@@ -42,6 +43,9 @@ WAHA_URL = os.getenv("WAHA_URL", "")
 WAHA_SESSION = os.getenv("WAHA_SESSION", "default")
 WAHA_API_KEY = os.getenv("WAHA_API_KEY", "")
 WHATSAPP_STATUS = os.getenv("WHATSAPP_STATUS", "0") == "1"
+
+POSTS_PER_RUN = int(os.getenv("POSTS_PER_RUN", "1"))
+POST_MODE = os.getenv("POST_MODE", "next").strip().lower()
 
 GRAPH = "https://graph.facebook.com/v21.0"
 CSV_PATH = BASE / "products.csv"
@@ -81,6 +85,14 @@ def save_products(rows, fieldnames):
         writer = csv.DictWriter(f, fieldnames=fieldnames)
         writer.writeheader()
         writer.writerows(rows)
+
+
+def pick_products(rows, count):
+    """Returns up to `count` unposted products, in CSV order or at random."""
+    pending = [r for r in rows if not r.get("posted", "").strip()]
+    if POST_MODE == "random":
+        random.shuffle(pending)
+    return pending[:count]
 
 
 def make_caption(p):
@@ -216,14 +228,8 @@ def check_config():
         raise SystemExit(f"Missing values in automation/.env: {', '.join(missing)}")
 
 
-def main():
-    check_config()
-    rows, fieldnames = load_products()
-    product = next((r for r in rows if not r.get("posted", "").strip()), None)
-    if product is None:
-        log.info("No unposted products left. Add rows to products.csv.")
-        return
-
+def publish_product(product, rows, fieldnames):
+    """Generates, saves, and publishes one product. Marks it posted only on success."""
     log.info("Posting %s (%s)", product["name"], product["id"])
 
     caption = make_caption(product)
@@ -258,12 +264,29 @@ def main():
         log.info("DRY RUN with FIREBASE_SYNC=0: product left unmarked for testing")
 
 
+def main():
+    check_config()
+    rows, fieldnames = load_products()
+    batch = pick_products(rows, POSTS_PER_RUN)
+
+    if not batch:
+        log.info("No unposted products left. Add rows to products.csv.")
+        return
+
+    log.info("Running %d post(s), mode=%s", len(batch), POST_MODE)
+    for product in batch:
+        try:
+            publish_product(product, rows, fieldnames)
+        except requests.HTTPError as e:
+            # One failed product should not stop the rest of the batch.
+            log.error("API error for %s: %s %s", product["id"], e.response.status_code, e.response.text[:500])
+        except Exception:
+            log.exception("Failed for %s", product["id"])
+
+
 if __name__ == "__main__":
     try:
         main()
-    except requests.HTTPError as e:
-        log.error("API error: %s %s", e.response.status_code, e.response.text[:500])
-        sys.exit(1)
     except Exception:
         log.exception("Daily post failed")
         sys.exit(1)
