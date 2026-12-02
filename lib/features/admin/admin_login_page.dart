@@ -14,6 +14,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _loading = false;
+  bool _obscure = true;
   String? _error;
 
   @override
@@ -43,6 +44,13 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _useDemoEmail() {
+    setState(() {
+      _email.text = 'admin@test.com';
+      _error = null;
+    });
   }
 
   @override
@@ -75,6 +83,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                 TextField(
                   controller: _email,
                   keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.email],
                   decoration: const InputDecoration(
                     labelText: 'Email',
                     border: OutlineInputBorder(),
@@ -83,12 +92,27 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: _password,
-                  obscureText: true,
+                  obscureText: _obscure,
+                  autofillHints: const [AutofillHints.password],
                   onSubmitted: (_) => _login(),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Password',
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      tooltip: _obscure ? 'Show password' : 'Hide password',
+                      icon: Icon(
+                        _obscure
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                      ),
+                      onPressed: () => setState(() => _obscure = !_obscure),
+                    ),
                   ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Use at least 6 characters. Ask the candidate for the reviewer password.',
+                  style: TextStyle(fontSize: 12, color: AppColors.body),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),
@@ -113,6 +137,17 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                           )
                         : const Text('Log in'),
                   ),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: _useDemoEmail,
+                  child: const Text('Use reviewer email (admin@test.com) and password Admin@1234'),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Demo reviewer',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: AppColors.body),
                 ),
               ],
             ),
