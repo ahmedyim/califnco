@@ -60,64 +60,44 @@ class AdminDashboardPage extends StatelessWidget {
                     )
                     .length;
 
-                return ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    const Text(
-                      'Overview',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    GridView.count(
-                      crossAxisCount: 2,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      childAspectRatio: 1.7,
-                      children: [
-                        AdminStatCard(
-                          label: 'Total orders',
-                          value: '${orders.length}',
-                          icon: Icons.receipt_long,
-                        ),
-                        AdminStatCard(
-                          label: 'Revenue',
-                          value: rupees(revenue),
-                          icon: Icons.currency_rupee,
-                          color: AppColors.accent,
-                        ),
-                        AdminStatCard(
-                          label: 'Open orders',
-                          value: '$openOrders',
-                          icon: Icons.local_shipping_outlined,
-                          color: AppColors.warning,
-                        ),
-                        AdminStatCard(
-                          label: 'Pending dealers',
-                          value: '$pendingDealers',
-                          icon: Icons.hourglass_top,
-                          color: AppColors.warning,
-                        ),
-                        AdminStatCard(
-                          label: 'Approved dealers',
-                          value: '$approvedDealers',
-                          icon: Icons.verified,
-                          color: AppColors.accent,
-                        ),
-                        AdminStatCard(
-                          label: 'Open service tickets',
-                          value: '$openTickets',
-                          icon: Icons.build_outlined,
-                        ),
-                      ],
-                    ),
-                  ],
-                );
+                final stats = [
+                  _StatData(
+                    'Total orders',
+                    '${orders.length}',
+                    Icons.receipt_long,
+                  ),
+                  _StatData(
+                    'Revenue',
+                    rupees(revenue),
+                    Icons.currency_rupee,
+                    color: AppColors.accent,
+                  ),
+                  _StatData(
+                    'Open orders',
+                    '$openOrders',
+                    Icons.local_shipping_outlined,
+                    color: AppColors.warning,
+                  ),
+                  _StatData(
+                    'Pending dealers',
+                    '$pendingDealers',
+                    Icons.hourglass_top,
+                    color: AppColors.warning,
+                  ),
+                  _StatData(
+                    'Approved dealers',
+                    '$approvedDealers',
+                    Icons.verified,
+                    color: AppColors.accent,
+                  ),
+                  _StatData(
+                    'Open service tickets',
+                    '$openTickets',
+                    Icons.build_outlined,
+                  ),
+                ];
+
+                return _Content(stats: stats);
               },
             );
           },
@@ -132,6 +112,88 @@ class AdminDashboardPage extends StatelessWidget {
         padding: const EdgeInsets.all(24),
         child: Text('Error: $error', textAlign: TextAlign.center),
       ),
+    );
+  }
+}
+
+class _StatData {
+  final String label;
+  final String value;
+  final IconData icon;
+  final Color color;
+
+  const _StatData(
+    this.label,
+    this.value,
+    this.icon, {
+    this.color = AppColors.primary,
+  });
+}
+
+class _Content extends StatelessWidget {
+  const _Content({required this.stats});
+
+  final List<_StatData> stats;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+
+        // Columns grow with the available width.
+        final columns = width >= 1400
+            ? 4
+            : width >= 1000
+            ? 3
+            : width >= 600
+            ? 2
+            : 1;
+
+        // Keep content readable on very wide screens.
+        const maxContentWidth = 1200.0;
+
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: maxContentWidth),
+            child: ListView(
+              padding: EdgeInsets.symmetric(
+                horizontal: width >= 900 ? 32 : 16,
+                vertical: 24,
+              ),
+              children: [
+                Text(
+                  'Overview',
+                  style: TextStyle(
+                    fontSize: width >= 900 ? 28 : 20,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                GridView.count(
+                  crossAxisCount: columns,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  mainAxisSpacing: 16,
+                  crossAxisSpacing: 16,
+                  // Shorter cards on wide screens, taller on phones.
+                  childAspectRatio: columns >= 3 ? 2.2 : 1.7,
+                  children: [
+                    for (final s in stats)
+                      AdminStatCard(
+                        label: s.label,
+                        value: s.value,
+                        icon: s.icon,
+                        color: s.color,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

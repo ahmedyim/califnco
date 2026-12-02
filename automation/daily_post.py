@@ -6,9 +6,9 @@ Dynamic product post:
 4. Saves image and caption to output/
 5. Uploads the image to ImgBB for a public URL
 6. Saves the post to Firestore collection 'dailyPosts' (FIREBASE_SYNC=1)
-7. Publishes to Instagram via the Graph API (only when DRY_RUN=0)
-8. Posts the same image and caption to WhatsApp Status via WAHA (WHATSAPP_STATUS=1)
-9. Marks each product as posted only after it succeeds
+7. Posts the image and caption to WhatsApp Status via WAHA (WHATSAPP_STATUS=1)
+8. Publishes to Instagram via the Graph API (only when DRY_RUN=0)
+9. Marks each product as posted only after all enabled steps succeed
 """
 
 import base64
@@ -39,7 +39,7 @@ IG_TOKEN = os.getenv("IG_ACCESS_TOKEN", "")
 DRY_RUN = os.getenv("DRY_RUN", "1") == "1"
 FIREBASE_SYNC = os.getenv("FIREBASE_SYNC", "1") == "1"
 
-WAHA_URL = os.getenv("WAHA_URL", "")
+WAHA_URL = os.getenv("WAHA_URL", "http://localhost:3000").rstrip("/")
 WAHA_SESSION = os.getenv("WAHA_SESSION", "default")
 WAHA_API_KEY = os.getenv("WAHA_API_KEY", "")
 WHATSAPP_STATUS = os.getenv("WHATSAPP_STATUS", "0") == "1"
@@ -75,21 +75,22 @@ def get_db():
 
 
 def load_products():
+    # restval="" fills any missing trailing columns with "" instead of None
     with CSV_PATH.open(newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
+        reader = csv.DictReader(f, restval="")
         return list(reader), reader.fieldnames
 
 
 def save_products(rows, fieldnames):
     with CSV_PATH.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(rows)
 
 
 def pick_products(rows, count):
     """Returns up to `count` unposted products, in CSV order or at random."""
-    pending = [r for r in rows if not r.get("posted", "").strip()]
+    pending = [r for r in rows if not (r.get("posted") or "").strip()]
     if POST_MODE == "random":
         random.shuffle(pending)
     return pending[:count]
@@ -162,6 +163,30 @@ def save_daily_post(product, caption, image_url):
     return doc_id
 
 
+def post_whatsapp_status(image_url, caption):
+    """Posts the image and caption to WhatsApp Status through WAHA."""
+    headers = {"Content-Type": "application/json"}
+    if WAHA_API_KEY:
+        headers["X-Api-Key"] = WAHA_API_KEY
+
+    r = requests.post(
+        f"{WAHA_URL}/api/{WAHA_SESSION}/status/image",
+        headers=headers,
+        json={
+            "session": WAHA_SESSION,
+            "file": {
+                "url": image_url,
+                "mimetype": "image/png",
+                "filename": "product.png",
+            },
+            "caption": caption,
+        },
+        timeout=60,
+    )
+    r.raise_for_status()
+    return r.json()
+
+
 def post_instagram(image_url, caption):
     c = requests.post(
         f"{GRAPH}/{IG_USER_ID}/media",
@@ -181,27 +206,6 @@ def post_instagram(image_url, caption):
     )
     p.raise_for_status()
     return p.json()["id"]
-
-
-def post_whatsapp_status(image_url, caption):
-    """Posts the image and caption to WhatsApp Status through WAHA (Docker)."""
-    headers = {"Content-Type": "application/json"}
-    if WAHA_API_KEY:
-        headers["X-Api-Key"] = WAHA_API_KEY
-
-    r = requests.post(
-        f"{WAHA_URL}/api/sendImage",
-        headers=headers,
-        json={
-            "session": WAHA_SESSION,
-            "chatId": "status@broadcast",
-            "file": {"url": image_url},
-            "caption": caption,
-        },
-        timeout=60,
-    )
-    r.raise_for_status()
-    return r.json()
 
 
 def check_config():
@@ -248,13 +252,15 @@ def publish_product(product, rows, fieldnames):
         doc_id = save_daily_post(product, caption, image_url)
         log.info("Saved to Firestore dailyPosts/%s", doc_id)
 
-    if not DRY_RUN:
-        media_id = post_instagram(image_url, caption)
-        log.info("Published to Instagram. Media ID: %s", media_id)
-
+    # WhatsApp runs before Instagram, so a failed WAHA call never leaves
+    # Instagram already posted while the product stays unmarked.
     if WHATSAPP_STATUS:
         post_whatsapp_status(image_url, caption)
         log.info("Posted to WhatsApp Status via WAHA")
+
+    if not DRY_RUN:
+        media_id = post_instagram(image_url, caption)
+        log.info("Published to Instagram. Media ID: %s", media_id)
 
     if FIREBASE_SYNC or not DRY_RUN:
         product["posted"] = datetime.date.today().isoformat()
@@ -279,7 +285,12 @@ def main():
             publish_product(product, rows, fieldnames)
         except requests.HTTPError as e:
             # One failed product should not stop the rest of the batch.
-            log.error("API error for %s: %s %s", product["id"], e.response.status_code, e.response.text[:500])
+            log.error(
+                "API error for %s: %s %s",
+                product["id"],
+                e.response.status_code,
+                e.response.text[:500],
+            )
         except Exception:
             log.exception("Failed for %s", product["id"])
 
