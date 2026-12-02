@@ -42,3 +42,4 @@ Say hello to crystal‑clear hydration with the RO Purifier 10L! 💧 With a 10�
 2026-12-02 09:30:39,968 INFO Saved to Firestore dailyPosts/2026-12-02_p004
 2026-12-02 09:30:58,792 INFO Published to Instagram. Media ID: 18106720277039306
 2026-12-02 09:30:58,795 INFO Marked p004 as posted
+2026-12-02 10:19:52,227 INFO No unposted products left. Add rows to products.csv.
