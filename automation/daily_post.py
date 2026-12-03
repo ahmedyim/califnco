@@ -60,19 +60,14 @@ logging.basicConfig(
 )
 log = logging.getLogger("daily_post")
 
-_db = None
-
 
 def get_db():
-    """Connects to Firestore once, using the service account key."""
-    global _db
-    if _db is None:
+    """Returns the shared Firestore client. Firebase starts only once per process."""
+    if not firebase_admin._apps:
         if not SERVICE_ACCOUNT.exists():
             raise SystemExit("Missing automation/serviceAccount.json")
         firebase_admin.initialize_app(credentials.Certificate(str(SERVICE_ACCOUNT)))
-        _db = fb_firestore.client()
-    return _db
-
+    return fb_firestore.client()
 
 def load_products():
     # restval="" fills any missing trailing columns with "" instead of None
@@ -270,11 +265,18 @@ def publish_product(product, rows, fieldnames):
         log.info("DRY RUN with FIREBASE_SYNC=0: product left unmarked for testing")
 
 
-def main():
+
+def run_daily_post():
+    """Publishes the next POSTS_PER_RUN unposted products. Called by app.py."""
     check_config()
     rows, fieldnames = load_products()
-    batch = pick_products(rows, POSTS_PER_RUN)
 
+    today = datetime.date.today().isoformat()
+    if any((r.get("posted") or "") == today for r in rows):
+        log.info("Already posted today (%s). Skipping.", today)
+        return
+
+    batch = pick_products(rows, POSTS_PER_RUN)
     if not batch:
         log.info("No unposted products left. Add rows to products.csv.")
         return
@@ -284,7 +286,6 @@ def main():
         try:
             publish_product(product, rows, fieldnames)
         except requests.HTTPError as e:
-            # One failed product should not stop the rest of the batch.
             log.error(
                 "API error for %s: %s %s",
                 product["id"],
@@ -297,7 +298,7 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        run_daily_post()
     except Exception:
         log.exception("Daily post failed")
         sys.exit(1)
