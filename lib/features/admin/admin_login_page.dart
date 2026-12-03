@@ -111,7 +111,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'This is for demo review and use email and password below',
+                  'Use at least 6 characters. Ask the candidate for the reviewer password.',
                   style: TextStyle(fontSize: 12, color: AppColors.body),
                 ),
                 if (_error != null) ...[
@@ -141,6 +141,7 @@ class _AdminLoginPageState extends State<AdminLoginPage> {
                 const SizedBox(height: 12),
                 TextButton(
                   onPressed: _useDemoEmail,
+
                   child: const Text(
                     'Use reviewer email (admin@test.com) and password Admin@1234',
                   ),
