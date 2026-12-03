@@ -43,7 +43,13 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+# Secrets: never commit these
 /automation/.env
-/automation/.env.example
-# Widget Preview related
-.widget_preview/
+/automation/serviceAccount.json
+/automation/output/
+/automation/post_log.txt
+/automation/.venv/
+android/key.properties
+
+# Keep the template in Git
+!/automation/.env.example
