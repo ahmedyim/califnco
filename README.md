@@ -1,6 +1,6 @@
 # Califnco: Water Purifier E-Commerce Platform
 
-Califnco is a cross-platform e-commerce app for water purifiers, dispensers, pumps, filters, and spares. It serves three groups from one Firebase backend: **customers**, **dealers** (wholesale buyers), and **admins** (operations). An automation layer posts one product a day to Instagram and WhatsApp Status, and sends notifications when orders and service requests change.
+Califnco is a cross-platform e-commerce app for water purifiers, dispensers, pumps, filters, and spares. One Firebase backend serves three groups: **customers**, **dealers** (wholesale buyers), and **admins** (operations). A Python FastAPI service runs in the background, listening for changes and sending notifications, and it also publishes one product a day to Instagram and WhatsApp Status.
 
 ---
 
@@ -10,40 +10,42 @@ Water purifier businesses sell to two kinds of buyers: households who want a qui
 
 | Role | What they do | Why it helps |
 |---|---|---|
-| **Customer** | Browse the catalog, place orders, track status, book a service | Shop and book service from a phone |
-| **Dealer** | Log in after approval, buy at wholesale prices, get a bulk discount | Lower cost and volume discounts for resellers |
-| **Admin** | View live orders, approve dealers, update order status, manage service tickets | One place to run daily operations |
+| **Customer** | Browse the catalog, place orders, track status, book a service, read notifications | Shop and get service from a phone |
+| **Dealer** | Log in after approval, buy at wholesale prices, get a bulk discount, read notifications | Lower cost and volume discounts for resellers |
+| **Admin** | View live orders and customers, approve dealers, update status, manage service tickets | One place to run daily operations |
 
-The automation keeps the business visible without manual work: one product is published each day, and customers and dealers get updates on their orders and requests.
+The automation keeps the business current without manual work. The FastAPI service watches the database and tells users when something changes, and it publishes the daily product post on a schedule.
 
 ---
 
 ## 2. Features
 
-**Customer app**
-- Email and password sign-up, login, and forgot-password
+**Customer and dealer app (Flutter)**
+- Email and password sign-up and login, with forgot-password and a phone-number uniqueness check
+- Role-based routing: customer, dealer, and pending dealer screens
 - Product catalog with search, category filters, and product detail
-- Cart and checkout with Razorpay (test mode), and an order tracker
-- Service booking from the Home screen
-- Account summary card that hides amounts by default
-- Push notifications (Firebase Cloud Messaging) and email updates
-- Dark mode, animated product images, and a splash screen
+- Cart and checkout with Razorpay (test mode), and a live order tracker
+- Dealer wholesale pricing with a 5% bulk discount at 10 or more units
+- Service booking, with a "My services" timeline (Received, In progress, Completed)
+- Saved delivery location chosen on a map (OpenStreetMap, Geoapify search)
+- **Notifications:** a header bell with an unread badge, an inbox page, a launcher icon badge, and push notifications (Firebase Cloud Messaging)
+- Account summary card that hides amounts by default, dark mode, and a splash screen
 
-**Dealer app**
-- Approval-gated login (pending accounts see a waiting screen)
-- Wholesale catalog with a 5% bulk discount at 10 or more units
-- Own orders and purchase summary
-
-**Admin panel (web)**
+**Admin panel (Flutter web, hosted on Vercel)**
 - Dashboard with counts for orders, revenue, dealers, and service tickets
-- Live orders list with status updates
+- Live orders list with search and filters, plus an order detail page with customer, items, payment, and status timeline
+- Customers list with search, edit details, and suspend or reactivate accounts
 - Dealer approve and reject
-- Service desk with ticket status
-- Search and filters on each list
+- Service desk with ticket status updates
+- Responsive layout: sidebar on wide screens, bottom bar on phones
 
-**Automation**
-- Daily product post: AI caption (Groq), AI image (Pollinations), image hosting (ImgBB), Firestore record, WhatsApp Status (WAHA), and Instagram (Graph API)
-- Order and service notifications by push and email, plus a manual notifications queue
+**Automation service (Python FastAPI)**
+- **Listens for changes:** watches Firestore for new orders, order status changes, service requests, service updates, and dealer approvals, then sends a notification
+- **Notifies on every channel:** saves each message to the user's inbox, sends an FCM push, and sends an email through EmailJS
+- **Manual messages:** any document added to the `notifications` collection is delivered to its user
+- **Scheduled daily post:** picks the next product, generates an AI caption (Groq) and image (Pollinations), and publishes to Firestore, WhatsApp Status (WAHA), and Instagram (Graph API)
+- **Per-channel status:** each channel records its own result, so a failure in one never blocks the others, and only failed channels are retried
+- **Control endpoints:** `/health`, `/status`, and `/run-now`
 
 ---
 
@@ -53,16 +55,16 @@ The automation keeps the business visible without manual work: one product is pu
 |---|---|
 | Mobile and web app | Flutter (Dart), Material 3 |
 | Authentication and data | Firebase Authentication, Cloud Firestore |
-| Push notifications | Firebase Cloud Messaging, flutter_local_notifications |
+| Push notifications | Firebase Cloud Messaging, flutter_local_notifications, app_badge_plus |
+| Maps | flutter_map (OpenStreetMap), Geoapify geocoding |
 | Payments | Razorpay (test mode) |
-| Admin hosting | Vercel (Flutter web build) |
-| Daily automation | Python 3, requests, firebase-admin, python-dotenv |
+| Automation service | Python 3, FastAPI, Uvicorn, APScheduler, firebase-admin |
 | AI | Groq (captions), Pollinations.ai (images) |
 | Image hosting | ImgBB |
 | Instagram | Meta Graph API |
 | WhatsApp Status | WAHA (open source, Docker) |
 | Email | EmailJS |
-| Local services | Docker Compose (WAHA) |
+| Admin hosting | Vercel (Flutter web build) |
 
 ---
 
@@ -70,43 +72,44 @@ The automation keeps the business visible without manual work: one product is pu
 
 ```
 califnco-water-app/
-├── lib/                               Flutter app source
-│   ├── main.dart                      Customer app entry point
-│   ├── main_admin.dart                Admin web entry point
+├── lib/                                   Flutter app source
+│   ├── main.dart                          Customer app entry point
+│   ├── main_admin.dart                    Admin web entry point
+│   ├── address_map_picker.dart            Map picker for delivery location
 │   ├── core/
-│   │   ├── theme/                     Colors, light and dark themes
-│   │   └── utils/                     Money formatting
+│   │   ├── theme/                         Colors, light and dark themes
+│   │   └── utils/                         Money, profile helpers, app badge
 │   ├── data/
-│   │   ├── models/                    Product model
-│   │   └── seed/                      Sample product catalog
+│   │   ├── models/                        Product model
+│   │   └── seed/                          Sample product catalog
 │   ├── services/
-│   │   ├── auth_service.dart          Login, roles, profile
-│   │   ├── cart_service.dart          Cart, retail and wholesale pricing
-│   │   ├── order_service.dart         Saves orders to Firestore
-│   │   ├── payment_service.dart       Razorpay test checkout
-│   │   └── notification_service.dart  FCM token and banners
+│   │   ├── auth_service.dart              Login, sign-up, roles, profile
+│   │   ├── cart_service.dart              Cart, retail and wholesale pricing
+│   │   ├── order_service.dart             Saves orders to Firestore
+│   │   ├── payment_service.dart           Razorpay checkout
+│   │   └── notification_service.dart      FCM token and foreground banners
 │   └── features/
-│       ├── auth/                      Splash, login, sign-up, auth gate
-│       ├── home/                      Home, summary card, daily post card
-│       ├── shop/                      Catalog and product detail
-│       ├── cart/                      Cart and checkout
-│       ├── orders/                    Order list and tracker
-│       ├── service/                   Service booking
-│       ├── profile/                   Profile, dark mode, sign out
-│       ├── dealer/                    Dealer shell, catalog, dashboard
-│       └── admin/                     Admin dashboard, orders, dealers, service
-├── assets/
-│   └── images/                        Logo and splash image
-├── android/                           Android project
-├── automation/                        Python automation
-│   ├── daily_post.py                  Daily product post
-│   ├── order_notify.py                Order and service notifications
-│   ├── products.csv                   Product list
-│   ├── .env.example                   Template for your settings
-│   └── output/                        Generated images and captions
-├── docker-compose.yml                 WAHA service
-├── pubspec.yaml                       Flutter dependencies
-└── README.md
+│       ├── auth/                          Splash, login, sign-up, auth gate
+│       ├── home/                          Home, summary card, daily post card
+│       ├── shop/                          Catalog and product detail
+│       ├── cart/                          Cart and checkout
+│       ├── orders/                        Order list and tracker
+│       ├── service/                       Booking and My services
+│       ├── notifications/                 Header bell and inbox page
+│       ├── profile/                       Profile, saved location, dark mode
+│       ├── dealer/                        Dealer shell, catalog, dashboard
+│       └── admin/                         Dashboard, orders, customers, dealers, service
+├── assets/images/                         Logo and splash image
+├── android/                               Android project
+├── automation/                            Python automation service
+│   ├── app.py                             FastAPI app: scheduler, /health, /status, /run-now
+│   ├── notification.py                    Watches Firestore, saves inbox, sends push and email
+│   ├── daily_post.py                      Daily product post on all channels
+│   ├── products.csv                       Product list and per-channel status
+│   ├── .env.example                       Template for your settings
+│   └── output/                            Generated images and captions
+├── docker-compose.yml                     WAHA service
+└── pubspec.yaml                           Flutter dependencies
 ```
 
 Files that hold secrets are never committed: `automation/.env`, `automation/serviceAccount.json`, and `android/key.properties`.
@@ -120,25 +123,26 @@ Files that hold secrets are never committed: `automation/.env`, `automation/serv
 - Flutter SDK (stable), Android Studio with the Android SDK, and JDK 17
 - Python 3.11 or newer
 - Docker Desktop (for WAHA)
-- A Firebase project with Authentication (Email/Password) and Firestore enabled
-- Accounts for Groq, ImgBB, EmailJS, Razorpay (test mode), and Meta (Instagram)
+- A Firebase project with Authentication (Email/Password), Firestore, and Cloud Messaging
+- Accounts for Groq, ImgBB, EmailJS, Razorpay (test mode), Geoapify, and Meta (Instagram)
 
 ### Firebase
 
 1. Run `flutterfire configure` in the project root. This creates `lib/firebase_options.dart`.
 2. Place `google-services.json` in `android/app/`.
 3. In **Project settings → Service accounts**, generate a private key and save it as `automation/serviceAccount.json`.
-4. Publish the Firestore rules in the Firebase console.
+4. Publish the Firestore rules from the console. They cover users, products, orders, service tickets, phone numbers, daily posts, notifications, and each user's inbox.
 
 ### Flutter app
 
 ```bash
 flutter pub get
-flutter run                                           # customer app on an Android device
-flutter run -d chrome -t lib/main_admin.dart          # admin panel locally
-flutter build apk --release                           # installable APK
-flutter build web -t lib/main_admin.dart --release    # admin web build
+flutter run --dart-define=RAZORPAY_KEY_ID=rzp_test_xxxxxxxx --dart-define=GEOAPIFY_API_KEY=your_key
+flutter build apk --release --dart-define=RAZORPAY_KEY_ID=rzp_test_xxxxxxxx --dart-define=GEOAPIFY_API_KEY=your_key
+flutter build web -t lib/main_admin.dart --release
 ```
+
+The Razorpay Key ID and Geoapify key are passed at build time, so they never sit in the source code. Only the Key ID is used in the app. The Key Secret never goes into the app.
 
 ### Admin panel on Vercel
 
@@ -154,17 +158,19 @@ Then add the Vercel domain under **Firebase → Authentication → Settings → 
 
 ```bash
 cd automation
+python -m venv .venv
+.venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env
 ```
 
-Then fill in `.env` as described in section 6.
+Fill in `.env` as described in section 6. Always run the commands with the venv active, so the packages are found.
 
 ---
 
 ## 6. Configuration (`automation/.env`)
 
-Create `automation/.env` from `.env.example`. Each setting goes on its own line, with no spaces around `=` and no quotes.
+Create `automation/.env` from `.env.example`. Each setting goes on its own line, with no spaces around `=` and no quotes. Set each key once, because duplicate keys make the wrong value load.
 
 ```dotenv
 # Groq (captions)
@@ -194,18 +200,131 @@ WAHA_URL=http://localhost:3000
 WAHA_SESSION=default
 WAHA_API_KEY=your_waha_api_key
 
-# EmailJS (order notifications)
+# EmailJS (notifications)
 EMAILJS_SERVICE_ID=your_service_id
 EMAILJS_TEMPLATE_ID=your_template_id
 EMAILJS_PUBLIC_KEY=your_public_key
 EMAILJS_PRIVATE_KEY=your_private_key
+
+# Schedule for the daily post
+SCHEDULE_MODE=daily           # daily | interval | cron
+SCHEDULE_TZ=Africa/Addis_Ababa
+SCHEDULE_TIME=09:00           # used when SCHEDULE_MODE=daily
+SCHEDULE_EVERY_MINUTES=       # used when SCHEDULE_MODE=interval (fill one)
+SCHEDULE_EVERY_HOURS=
+SCHEDULE_EVERY_DAYS=
+SCHEDULE_CRON=                # used when SCHEDULE_MODE=cron, e.g. 0 9 * * 1-5
 ```
 
-Set `IG_USER_ID` only once. Duplicate keys in the file cause the wrong value to be read.
+Set `SCHEDULE_TZ` to your local time zone. For Ethiopia, use `Africa/Addis_Ababa`, which is UTC+3. Indian Standard Time is UTC+5:30, so a 09:00 IST time arrives at 06:30 in Ethiopia.
 
 ---
 
-## 7. WhatsApp Status with WAHA
+## 7. The automation service (FastAPI)
+
+`app.py` is a single FastAPI process that runs everything in the background. Start it from the `automation` folder:
+
+```bash
+cd automation
+.venv\Scripts\activate
+uvicorn app:app --port 8000
+```
+
+Don't use `--reload`, because it starts two copies of the service, and each one would post and notify.
+
+### What starts with the service
+
+1. **Notification listeners.** `notification.py` attaches a listener to each watched collection. On startup it records the current state without sending anything, so existing data doesn't trigger messages.
+2. **The scheduler.** The daily product post runs on the schedule in `.env`. A missed run (for example, when the PC was asleep) runs once when the service is back, within one hour.
+
+### Endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Shows the number of listeners, whether the scheduler is running, and the next post time |
+| `GET /status` | Shows the schedule, the last run, and the post settings (no secrets) |
+| `POST /run-now` | Starts the product post in the background and returns right away. Check progress with `/status` |
+
+The interactive API page is at `http://localhost:8000/docs`.
+
+### Safety
+
+- A lock stops the scheduled run and a manual `/run-now` from running at the same time.
+- Each run stops once the day's limit (`POSTS_PER_RUN`) is reached, so a restart can't post twice.
+
+---
+
+## 8. Notifications
+
+Notifications reach the user in three places, and each one is independent.
+
+### How a notification is created
+
+`notification.py` watches these events:
+
+| Event | Customer or dealer receives |
+|---|---|
+| New order | "Order placed" |
+| Order status change | "Order update" (placed, packed, shipped, delivered) |
+| New service request | "Service request received" |
+| Service status change | "Service update" (new, in progress, done) |
+| Dealer approved or rejected | "Dealer account" |
+| Document added to `notifications` | Your title and body |
+
+The messages live in the `RULES` list in `notification.py`. To add a notification, copy one entry and change the collection, the field to watch, and the text. No other code changes are needed.
+
+### Delivery order
+
+For each message, the service:
+
+1. Saves it to the user's inbox at `users/{uid}/notifications`, so it's kept even if the next steps fail.
+2. Sends an FCM push to the user's phone, if the phone has saved a token.
+3. Sends an email through EmailJS, if the user has an email address.
+
+### In the app
+
+- **Bell with badge:** the header shows a red count of unread notifications. The count is a live Firestore query, so it updates without a refresh.
+- **Inbox page:** opens from the bell, lists messages newest first, and marks them read on tap or with **Mark all read**.
+- **Launcher badge:** the number is also set on the app icon (on launchers that support it), using the same unread count.
+
+Customers and dealers both have the bell in their header.
+
+### Requirements
+
+- Log in on the phone at least once, so the FCM token is saved.
+- Keep the FastAPI service running. Notifications are sent only while it runs.
+- Set the EmailJS values in `.env`.
+
+---
+
+## 9. The daily product post
+
+Each scheduled run publishes the next unposted products from `products.csv`.
+
+### What one product goes through
+
+1. **Content:** the caption is written by Groq, and the image is generated by Pollinations.
+2. **Hosting:** the image is uploaded to ImgBB for a public link.
+3. **Channels run at the same time:**
+   - **Firestore:** saved to `dailyPosts`, which the customer's "Product of the day" card reads.
+   - **WhatsApp Status:** sent through WAHA, if enabled.
+   - **Instagram:** published through the Graph API, if `DRY_RUN=0`.
+4. **Per-channel status:** each channel's result (`ok` or the error) is saved in `products.csv`.
+5. **Completion:** the product is marked posted only when every enabled channel is `ok`.
+
+A failed channel doesn't block the others. On the next run, only the failed channels are retried, so Instagram is never posted twice.
+
+### Adding products
+
+Add a row to `products.csv` with `posted` left empty. The next run includes it.
+
+### Testing
+
+Keep `DRY_RUN=1` and call `POST /run-now`. Check `/status` for `last_run.status`, and the `output/` folder for the image and caption. Set `DRY_RUN=0` only when you're ready to publish to Instagram.
+
+---
+
+## 10. WhatsApp Status with WAHA
 
 WAHA is an open-source WhatsApp API that runs in Docker on your PC. Use a **secondary** phone number.
 
@@ -233,7 +352,7 @@ volumes:
   waha_sessions:
 ```
 
-The `WAHA_API_KEY` here must match `WAHA_API_KEY` in `automation/.env`. The dashboard and Swagger passwords are only for logging in through the browser.
+The `WAHA_API_KEY` must match the value in `automation/.env`. The dashboard and Swagger passwords are only for logging in through the browser.
 
 ### Start and connect
 
@@ -243,7 +362,7 @@ The `WAHA_API_KEY` here must match `WAHA_API_KEY` in `automation/.env`. The dash
 docker compose up -d waha
 ```
 
-2. Open **http://localhost:3000/dashboard**, log in, and create a session named `default`, then start it.
+2. Open **http://localhost:3000/dashboard**, log in, create a session named `default`, and start it.
 3. Scan the QR code with the secondary phone (**WhatsApp → Linked devices → Link a device**).
 4. Wait for the session to show **WORKING**.
 
@@ -251,16 +370,16 @@ If you use a different session name, set `WAHA_SESSION` to that exact name.
 
 ---
 
-## 8. Instagram setup
+## 11. Instagram setup
 
-Instagram posting needs these in place:
+Instagram posting needs:
 
-1. A **Professional** Instagram account, linked to a **Facebook Page**.
+1. A **Professional** Instagram account linked to a **Facebook Page**.
 2. A Meta developer app with the Instagram use case added.
 3. The Instagram Business Account ID (`IG_USER_ID`).
 4. An access token (`IG_ACCESS_TOKEN`) with `instagram_basic` and `instagram_content_publish`.
 
-**Finding the Instagram ID:** in the Graph API Explorer (developers.facebook.com/tools/explorer), select your app, paste a token, and run:
+**Finding the Instagram ID:** in the Graph API Explorer (developers.facebook.com/tools/explorer), select your app, generate a token, and run:
 
 ```
 me/accounts?fields=name,instagram_business_account
@@ -268,107 +387,50 @@ me/accounts?fields=name,instagram_business_account
 
 Copy the `id` under `instagram_business_account` for your Page.
 
-**Tokens:** Explorer tokens expire within about an hour. For daily use, create a long-lived token (about 60 days) or a system-user token, and update `IG_ACCESS_TOKEN` before it expires.
+**Tokens:** Explorer tokens expire within about an hour. For daily use, create a long-lived token (about 60 days) and update `IG_ACCESS_TOKEN` before it expires.
 
 ---
 
-## 9. Daily post
-
-`daily_post.py` runs once and exits. Each run publishes `POSTS_PER_RUN` unposted products, in order or at random, depending on `POST_MODE`.
-
-**Run it manually**
-
-```bash
-cd automation
-py daily_post.py
-```
-
-**Run it every day (Windows Task Scheduler)**
-
-```powershell
-schtasks /create /tn "Califnco Daily Post" /tr "py D:\califnco-water-app\automation\daily_post.py" /sc daily /st 09:00
-```
-
-For the schedule to work, the PC must be on at the set time, Docker must be running if WhatsApp is enabled, and the Instagram token must still be valid.
-
-**What one run does**
-
-1. Picks the next unposted product from `products.csv`.
-2. Writes the caption with Groq and generates the image.
-3. Saves the files to `output/` and uploads the image to ImgBB.
-4. Saves the post to Firestore (`dailyPosts`).
-5. Posts to WhatsApp Status through WAHA, if enabled.
-6. Publishes to Instagram, if `DRY_RUN=0`.
-7. Marks the product as posted only after every enabled step succeeds.
-
-**Adding products:** add a row to `products.csv` with `posted` left empty. The next run includes it.
-
-**Testing:** keep `DRY_RUN=1`, run the script, and check `output/` and the WhatsApp Status. Set `DRY_RUN=0` only when you're ready to publish to Instagram.
-
----
-
-## 10. Order notifications
-
-`order_notify.py` watches Firestore and sends notifications when data changes. It runs continuously, so keep its window open, or start it at sign-in with Task Scheduler.
-
-```powershell
-cd automation
-py order_notify.py
-```
-
-| Event | Customer or dealer receives |
-|---|---|
-| New order | "Order placed" |
-| Order status change | "Order update" |
-| New service request | "Service request received" |
-| Service status change | "Service update" |
-| Dealer approved or rejected | "Dealer account" |
-| Document added to `notifications` | Your title and body |
-
-Each message goes to the phone (push) and the email (EmailJS), when each is set up. Rules are in the `RULES` list in `order_notify.py`, so a new notification type needs one entry.
-
-**Requirements**
-
-- The customer or dealer has logged in on the phone at least once, so the FCM token is saved.
-- The EmailJS values are set in `automation/.env`.
-
----
-
-## 11. How it works together
+## 12. How it works together
 
 ```
-Customer / Dealer app ──► Firestore (orders, service tickets, users)
-                                 │
-Admin panel (Vercel) ────────────┤
-                                 │
-order_notify.py ◄────────────────┘  push (FCM) + email (EmailJS)
+Customer / Dealer app (Flutter) ──► Firestore: orders, serviceTickets, users
+                                          │
+Admin panel (Flutter web, Vercel) ────────┤
+                                          │
+FastAPI service (automation/app.py)  ◄────┘
+  ├── notification.py  watches Firestore ──► inbox + FCM push + EmailJS email
+  └── daily_post.py    scheduled post     ──► Groq + Pollinations ──► ImgBB
+                                                   ├──► Firestore (dailyPosts)
+                                                   ├──► WAHA (WhatsApp Status)
+                                                   └──► Instagram (Graph API)
 
-daily_post.py ──► Groq + Pollinations ──► ImgBB ──► Firestore (dailyPosts)
-                                              ├──► WAHA ──► WhatsApp Status
-                                              └──► Instagram (Graph API)
+Customer app reads users/{uid}/notifications ──► header bell and inbox
 ```
 
 ---
 
-## 12. Security
+## 13. Security
 
-- Never commit `.env`, `serviceAccount.json`, or `android/key.properties`. Add them to `.gitignore`.
+- Never commit `.env`, `serviceAccount.json`, or `android/key.properties`. Keep them in `.gitignore`.
 - Razorpay: only the Key ID (`rzp_test_...`) goes in the app. The Key Secret stays on the server.
-- Firestore rules limit each role: customers see only their own orders, and only admins change status or approvals.
+- Firestore rules limit each role. Customers read only their own orders, tickets, and inbox. Customers can update only their address, coordinates, and token. Only admins change status, approvals, or products.
+- The inbox is written only by the service (admin SDK). The app can read and mark messages read, but not create them.
 - Rotate any key that appears in chat, screenshots, or commits.
 
 ---
 
-## 13. Known limitations
+## 14. Known limitations
 
-- The daily post runs only while the PC is on.
+- The automation service runs on a PC, so notifications and the daily post stop when it's off.
+- Payments are test mode only, and payment verification with the Key Secret isn't done on a server yet.
 - WAHA uses an unofficial WhatsApp Web connection, so use a secondary number.
 - Instagram tokens expire and must be renewed.
-- Razorpay runs in test mode only.
 - The Meta app is in development mode, so Instagram access is limited to accounts added as testers.
+- Launcher badge counts depend on the phone's launcher. Some launchers show no number.
 
 ---
 
-## 14. License
+## 15. License
 
 For educational and assessment use.
