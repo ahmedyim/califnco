@@ -3,14 +3,16 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/money.dart';
+import '../../core/utils/profile.dart';
 import '../../data/models/product.dart';
 import '../../data/seed/products.dart';
 import '../../services/cart_service.dart';
+import '../notifications/notification_bell.dart';
+import '../services/my_services_page.dart';
 import '../shop/product_detail_page.dart';
 import '../shop/shop_page.dart';
-import 'daily_post_card.dart';
 import 'account_summary_card.dart';
-import '../services/service_booking_page.dart';
+import 'daily_post_card.dart';
 
 /// Opens the Shop as its own screen, with an optional category or search.
 void _openShop(
@@ -23,6 +25,14 @@ void _openShop(
       builder: (_) => ShopPage(initialCategory: category, initialQuery: query),
     ),
   );
+}
+
+/// Time-based greeting for the header.
+String _greeting() {
+  final hour = DateTime.now().hour;
+  if (hour < 12) return 'Good morning,';
+  if (hour < 17) return 'Good afternoon,';
+  return 'Good evening,';
 }
 
 class HomePage extends StatefulWidget {
@@ -71,9 +81,12 @@ class _HomePageState extends State<HomePage> {
                     .doc(widget.uid)
                     .snapshots(),
                 builder: (context, snapshot) {
-                  final name =
-                      snapshot.data?.data()?['name'] as String? ?? 'there';
-                  return _Header(name: name, onReload: _reload);
+                  final name = profileName(snapshot.data?.data());
+                  return _Header(
+                    name: name,
+                    uid: widget.uid,
+                    onReload: _reload,
+                  );
                 },
               ),
             ),
@@ -103,7 +116,7 @@ class _HomePageState extends State<HomePage> {
                       if (c.label == 'Service') {
                         Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => ServiceBookingPage(uid: widget.uid),
+                            builder: (_) => MyServicesPage(uid: widget.uid),
                           ),
                         );
                       } else {
@@ -128,29 +141,38 @@ class _HomePageState extends State<HomePage> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.name, required this.onReload});
+  const _Header({
+    required this.name,
+    required this.uid,
+    required this.onReload,
+  });
 
   final String name;
+  final String uid;
   final Future<void> Function() onReload;
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
     return Row(
       children: [
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Good morning,',
-                style: TextStyle(fontSize: 13, color: AppColors.body),
+              Text(
+                _greeting(),
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
               ),
               Text(
-                name,
-                style: const TextStyle(
+                firstName(name),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
+                  color: scheme.onSurface,
                 ),
               ),
             ],
@@ -169,21 +191,17 @@ class _Header extends StatelessWidget {
               );
             }
           },
-          icon: const Icon(Icons.refresh, color: AppColors.ink),
+          icon: Icon(Icons.refresh, color: scheme.onSurface),
         ),
-        IconButton(
-          tooltip: 'Notifications',
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('No new notifications')),
-            );
-          },
-          icon: const Icon(Icons.notifications_none, color: AppColors.ink),
-        ),
+        NotificationBell(uid: uid),
         CircleAvatar(
           radius: 18,
-          backgroundColor: AppColors.primarySoft,
-          child: Icon(Icons.person_outline, color: AppColors.primary, size: 20),
+          backgroundColor: scheme.primaryContainer,
+          child: Icon(
+            Icons.person_outline,
+            color: scheme.onPrimaryContainer,
+            size: 20,
+          ),
         ),
       ],
     );
@@ -215,74 +233,29 @@ class _SearchBarState extends State<_SearchBar> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
     return TextField(
       controller: _controller,
       textInputAction: TextInputAction.search,
       onSubmitted: _submit,
+      style: TextStyle(color: scheme.onSurface),
       decoration: InputDecoration(
         hintText: 'Search purifiers, filters, spares',
-        hintStyle: const TextStyle(color: Color(0xFF94A3B8)),
-        prefixIcon: const Icon(Icons.search, color: AppColors.body),
+        hintStyle: TextStyle(color: scheme.onSurfaceVariant),
+        prefixIcon: Icon(Icons.search, color: scheme.onSurfaceVariant),
         suffixIcon: IconButton(
           tooltip: 'Search',
           icon: const Icon(Icons.arrow_forward, color: AppColors.primary),
           onPressed: () => _submit(_controller.text),
         ),
         filled: true,
-        fillColor: AppColors.surface,
+        fillColor: scheme.surfaceContainer,
         contentPadding: const EdgeInsets.symmetric(vertical: 0),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide.none,
         ),
-      ),
-    );
-  }
-}
-
-class _PlanCard extends StatelessWidget {
-  const _PlanCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        gradient: const LinearGradient(
-          colors: [AppColors.primary, AppColors.accent],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Your water plan',
-            style: TextStyle(color: Color(0xFFDBEAFE), fontSize: 12),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Filter change due soon',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          const SizedBox(height: 12),
-          FilledButton.tonal(
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Service booking coming soon')),
-            ),
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.white.withValues(alpha: 0.2),
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('Book service'),
-          ),
-        ],
       ),
     );
   }
@@ -301,10 +274,10 @@ class _SectionTitle extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+            color: Theme.of(context).colorScheme.onSurface,
           ),
         ),
         TextButton(
@@ -336,8 +309,10 @@ class _CategoryTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
     return Material(
-      color: AppColors.surface,
+      color: scheme.surfaceContainer,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -351,18 +326,23 @@ class _CategoryTile extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: AppColors.primarySoft,
+                  color: scheme.primaryContainer,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Icon(category.icon, color: AppColors.primary, size: 20),
+                child: Icon(
+                  category.icon,
+                  color: scheme.onPrimaryContainer,
+                  size: 20,
+                ),
               ),
               const SizedBox(height: 8),
               Text(
                 category.label,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
+                  color: scheme.onSurface,
                 ),
               ),
             ],
@@ -418,10 +398,12 @@ class _ProductCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
     return SizedBox(
       width: 160,
       child: Material(
-        color: AppColors.surface,
+        color: scheme.surfaceContainer,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -440,7 +422,7 @@ class _ProductCard extends StatelessWidget {
                   height: 90,
                   width: double.infinity,
                   decoration: BoxDecoration(
-                    color: const Color(0xFFECFEFB),
+                    color: scheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(product.icon, color: AppColors.accent, size: 36),
@@ -450,9 +432,10 @@ class _ProductCard extends StatelessWidget {
                   product.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
                   ),
                 ),
                 const SizedBox(height: 4),

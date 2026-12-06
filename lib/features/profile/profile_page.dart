@@ -3,16 +3,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../../address_map_picker.dart';
 import '../../core/theme/theme_controller.dart';
+import '../../core/utils/app_badge.dart';
 import '../../services/auth_service.dart';
 import '../../services/cart_service.dart';
-import '../../address_map_picker.dart';
+
+/// Geoapify key from the build: --dart-define=GEOAPIFY_API_KEY=your_key
+const _buildGeoapifyKey = String.fromEnvironment('GEOAPIFY_API_KEY');
 
 class ProfilePage extends StatelessWidget {
   const ProfilePage({super.key, required this.uid, this.geoapifyApiKey = ''});
 
   final String uid;
   final String geoapifyApiKey;
+
+  /// Uses the key passed in, or the one from the build flag.
+  String get _geoKey =>
+      geoapifyApiKey.isNotEmpty ? geoapifyApiKey : _buildGeoapifyKey;
 
   Future<void> _pickAndSaveLocation(
     BuildContext context, {
@@ -22,7 +30,7 @@ class ProfilePage extends StatelessWidget {
     final picked = await Navigator.of(context).push<PickedAddress>(
       MaterialPageRoute(
         builder: (_) => AddressMapPicker(
-          geoapifyApiKey: geoapifyApiKey,
+          geoapifyApiKey: _geoKey,
           initialCenter: initialCenter,
           initialAddress: initialAddress,
         ),
@@ -66,6 +74,7 @@ class ProfilePage extends StatelessWidget {
 
     CartService.instance.clear();
     await AuthService().signOut();
+    await setAppBadge(0);
   }
 
   @override
@@ -155,24 +164,12 @@ class ProfilePage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: () {},
-                icon: Icon(Icons.refresh, color: scheme.onSurface),
-                label: Text(
-                  'Auto-updating',
-                  style: TextStyle(color: scheme.onSurface),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: BorderSide(color: scheme.outlineVariant),
-                ),
-              ),
-              const SizedBox(height: 10),
               FilledButton.icon(
                 onPressed: () => _signOut(context),
                 icon: const Icon(Icons.logout),
                 label: const Text('Sign out'),
                 style: FilledButton.styleFrom(
-                  backgroundColor: scheme.error, // ✅ Uses dynamic error color
+                  backgroundColor: scheme.error,
                   foregroundColor: scheme.onError,
                 ),
               ),

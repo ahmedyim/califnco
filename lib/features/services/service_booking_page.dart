@@ -2,12 +2,16 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/profile.dart';
 
 const _issueTypes = [
   'Installation',
   'Repair',
   'Filter change',
+  'UV lamp replacement',
+  'Spare part replacement',
   'AMC / maintenance',
+  'Warranty claim',
   'Other',
 ];
 
@@ -28,6 +32,31 @@ class _ServiceBookingPageState extends State<ServiceBookingPage> {
   final _notes = TextEditingController();
   String _issue = _issueTypes.first;
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  /// Pre-fills name and phone from the logged-in user's profile.
+  /// The customer can still edit either field.
+  Future<void> _loadProfile() async {
+    final doc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(widget.uid)
+        .get();
+    if (!mounted) return;
+
+    final data = doc.data();
+    final name = profileName(data);
+    final phone = profilePhone(data);
+
+    setState(() {
+      if (_name.text.trim().isEmpty && name != 'there') _name.text = name;
+      if (_phone.text.trim().isEmpty) _phone.text = phone;
+    });
+  }
 
   @override
   void dispose() {
@@ -112,7 +141,7 @@ class _ServiceBookingPageState extends State<ServiceBookingPage> {
                 labelText: 'Phone number',
                 border: OutlineInputBorder(),
               ),
-              validator: (v) => (v == null || v.trim().length < 10)
+              validator: (v) => (v == null || v.trim().length < 9)
                   ? 'Enter a valid phone number.'
                   : null,
             ),

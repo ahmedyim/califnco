@@ -1,8 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import 'admin_order_detail_page.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/money.dart';
+import '../../core/utils/profile.dart';
 import 'admin_common.dart';
 
 class AdminOrdersPage extends StatefulWidget {
@@ -38,6 +40,7 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
 
     return d.id.toLowerCase().contains(q) ||
         (data['userId'] as String? ?? '').toLowerCase().contains(q) ||
+        (data['customerName'] as String? ?? '').toLowerCase().contains(q) ||
         (data['paymentId'] as String? ?? '').toLowerCase().contains(q) ||
         items.contains(q);
   }
@@ -79,7 +82,7 @@ class _AdminOrdersPageState extends State<AdminOrdersPage> {
                   children: [
                     AdminSearchField(
                       controller: _search,
-                      hint: 'Search by order ID, user, item or payment ID',
+                      hint: 'Search by order ID, customer, item or payment ID',
                       onChanged: (v) => setState(() => _query = v.trim()),
                     ),
                     const SizedBox(height: 12),
@@ -162,7 +165,9 @@ class _OrderCard extends StatelessWidget {
     final total = asInt(data['total']);
     final items = (data['items'] as List<dynamic>?) ?? [];
     final paid = data['paymentStatus'] as String? ?? '-';
-    final userId = data['userId'] as String? ?? '-';
+    final userId = data['userId'] as String? ?? '';
+    final role = data['customerRole'] as String? ?? 'customer';
+    final savedName = data['customerName'] as String?;
     final createdAt = (data['createdAt'] as Timestamp?)?.toDate();
     final date = createdAt == null
         ? 'Just now'
@@ -170,78 +175,170 @@ class _OrderCard extends StatelessWidget {
     final itemNames = items
         .map((e) => '${(e as Map)['name'] ?? ''} × ${(e)['quantity'] ?? 1}')
         .join(', ');
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
         borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AdminOrderDetailPage(orderId: doc.id),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  'Order #${doc.id.substring(0, 6).toUpperCase()}',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-              StatusChip(status: status),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '$date · payment: $paid',
-            style: const TextStyle(fontSize: 12, color: AppColors.body),
-          ),
-          Text(
-            'User: ${userId.length > 8 ? userId.substring(0, 8) : userId}',
-            style: const TextStyle(fontSize: 12, color: AppColors.body),
-          ),
-          if (itemNames.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              itemNames,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13),
-            ),
-          ],
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  rupees(total),
-                  style: const TextStyle(
-                    color: AppColors.primary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Order #${doc.id.substring(0, 6).toUpperCase()}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
-                ),
-              ),
-              DropdownButton<String>(
-                value: kOrderStatuses.contains(status) ? status : 'placed',
-                underline: const SizedBox.shrink(),
-                items: [
-                  for (final s in kOrderStatuses)
-                    DropdownMenuItem(value: s, child: Text(labelOf(s))),
+                  StatusChip(status: status),
                 ],
-                onChanged: (value) {
-                  if (value == null || value == status) return;
-                  runAdminAction(
-                    context,
-                    () => doc.reference.update({'status': value}),
-                    'Order moved to ${labelOf(value)}',
-                  );
-                },
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$date · payment: $paid',
+                style: const TextStyle(fontSize: 12, color: AppColors.body),
+              ),
+              const SizedBox(height: 6),
+              _CustomerLine(savedName: savedName, userId: userId, role: role),
+              if (itemNames.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  itemNames,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      rupees(total),
+                      style: const TextStyle(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  DropdownButton<String>(
+                    value: kOrderStatuses.contains(status) ? status : 'placed',
+                    underline: const SizedBox.shrink(),
+                    items: [
+                      for (final s in kOrderStatuses)
+                        DropdownMenuItem(value: s, child: Text(labelOf(s))),
+                    ],
+                    onChanged: (value) {
+                      if (value == null || value == status) return;
+                      runAdminAction(
+                        context,
+                        () => doc.reference.update({'status': value}),
+                        'Order moved to ${labelOf(value)}',
+                      );
+                    },
+                  ),
+                ],
               ),
             ],
           ),
-        ],
+        ),
       ),
+    );
+  }
+}
+
+/// Shows the customer or dealer name with a role badge.
+/// Uses the name saved on the order. Older orders look up the user's profile once.
+class _CustomerLine extends StatelessWidget {
+  const _CustomerLine({
+    required this.savedName,
+    required this.userId,
+    required this.role,
+  });
+
+  final String? savedName;
+  final String userId;
+  final String role;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDealer = role == 'dealer';
+    final badgeColor = isDealer ? AppColors.primary : AppColors.accent;
+
+    Widget badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: badgeColor.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        isDealer ? 'Dealer' : 'Customer',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: badgeColor,
+        ),
+      ),
+    );
+
+    // Older orders have no saved name, so fetch the profile once.
+    if (savedName != null && savedName!.isNotEmpty) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text(
+              savedName!,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          badge,
+        ],
+      );
+    }
+
+    if (userId.isEmpty) {
+      return Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'Unknown customer',
+              style: TextStyle(color: AppColors.body),
+            ),
+          ),
+          badge,
+        ],
+      );
+    }
+
+    return FutureBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      future: FirebaseFirestore.instance.collection('users').doc(userId).get(),
+      builder: (context, snap) {
+        final name = snap.hasData
+            ? profileName(snap.data!.data())
+            : 'Loading...';
+        return Row(
+          children: [
+            Expanded(
+              child: Text(
+                name,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+            ),
+            badge,
+          ],
+        );
+      },
     );
   }
 }
