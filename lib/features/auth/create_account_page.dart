@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
@@ -11,6 +13,7 @@ class RegisterPage extends StatefulWidget {
     this.initialRole = UserRole.customer,
   });
 
+  /// Kept so LoginPage still compiles. Registration now returns to login.
   final ValueChanged<LoginResult> onRegisterSuccess;
   final VoidCallback? onBackToLogin;
   final UserRole initialRole;
@@ -18,6 +21,9 @@ class RegisterPage extends StatefulWidget {
   @override
   State<RegisterPage> createState() => _RegisterPageState();
 }
+
+/// Thrown when another account already uses this phone number.
+class _PhoneTakenException implements Exception {}
 
 class _RegisterPageState extends State<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
@@ -50,6 +56,22 @@ class _RegisterPageState extends State<RegisterPage> {
     super.dispose();
   }
 
+  /// Digits only, so "+251 911 22 33 44" and "251911223344" match.
+  String _phoneKey(String phone) => phone.replaceAll(RegExp(r'\D'), '');
+
+  /// Claims the phone number for this user. Fails if someone else already has it.
+  Future<void> _claimPhone(String uid, String phone) async {
+    final ref = FirebaseFirestore.instance
+        .collection('phoneNumbers')
+        .doc(_phoneKey(phone));
+
+    await FirebaseFirestore.instance.runTransaction((tx) async {
+      final snap = await tx.get(ref);
+      if (snap.exists) throw _PhoneTakenException();
+      tx.set(ref, {'uid': uid, 'createdAt': FieldValue.serverTimestamp()});
+    });
+  }
+
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     setState(() => _errorMessage = null);
@@ -57,20 +79,74 @@ class _RegisterPageState extends State<RegisterPage> {
 
     setState(() => _isLoading = true);
     try {
-      final result = await _auth.signUp(
+      // 1. Create the account. Firebase rejects a duplicate email here.
+      await _auth.signUp(
         fullName: _fullNameController.text,
         phone: _phoneController.text,
-        email: _emailController.text,
+        email: _emailController.text.trim(),
         password: _passwordController.text,
         selectedRole: _role,
       );
+
+      // 2. Claim the phone number. If it's taken, remove the new login.
+      final user = FirebaseAuth.instance.currentUser;
+      if (user != null) {
+        try {
+          await _claimPhone(user.uid, _phoneController.text);
+        } on _PhoneTakenException {
+          await user.delete();
+          _showError('This phone number is already linked to another account.');
+          return;
+        }
+      }
+
+      // 3. Success: sign out so the user logs in fresh, then return to login.
+      await FirebaseAuth.instance.signOut();
       if (!mounted) return;
-      widget.onRegisterSuccess(result);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Account created successfully. Please log in.'),
+          backgroundColor: AppColors.accent,
+          duration: Duration(seconds: 2),
+        ),
+      );
+      Navigator.of(context).pop();
+    } on FirebaseAuthException catch (e) {
+      _showError(_friendlyAuthMessage(e.code));
     } on AuthException catch (e) {
-      if (mounted) setState(() => _errorMessage = e.message);
+      _showError(_friendlyFromMessage(e.message));
+    } catch (_) {
+      _showError('Something went wrong. Check your connection and try again.');
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+  }
+
+  void _showError(String message) {
+    if (mounted) setState(() => _errorMessage = message);
+  }
+
+  String _friendlyAuthMessage(String code) {
+    switch (code) {
+      case 'email-already-in-use':
+        return 'This email is already registered. Log in, or use "Forgot password".';
+      case 'invalid-email':
+        return 'Enter a valid email address.';
+      case 'weak-password':
+        return 'Password is too weak. Use at least 6 characters.';
+      case 'network-request-failed':
+        return 'No internet connection. Please try again.';
+      default:
+        return 'Could not create your account. Please try again.';
+    }
+  }
+
+  String _friendlyFromMessage(String? message) {
+    final text = (message ?? '').toLowerCase();
+    if (text.contains('already') || text.contains('in use')) {
+      return 'This email is already registered. Log in, or use "Forgot password".';
+    }
+    return message ?? 'Could not create your account. Please try again.';
   }
 
   InputDecoration _fieldDecoration({required String hint, Widget? suffix}) {
@@ -93,6 +169,14 @@ class _RegisterPageState extends State<RegisterPage> {
       focusedErrorBorder: border(AppColors.danger, 2),
     );
   }
+
+  Widget _label(String text, TextTheme textTheme) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(
+      text,
+      style: textTheme.labelMedium?.copyWith(color: AppColors.body),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -147,13 +231,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     ),
                     const SizedBox(height: 20),
 
-                    Text(
-                      'Full name',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: AppColors.body,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
+                    _label('Full name', textTheme),
                     TextFormField(
                       controller: _fullNameController,
                       textCapitalization: TextCapitalization.words,
@@ -171,13 +249,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     ),
                     const SizedBox(height: 14),
 
-                    Text(
-                      'Phone number',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: AppColors.body,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
+                    _label('Phone number', textTheme),
                     TextFormField(
                       controller: _phoneController,
                       keyboardType: TextInputType.phone,
@@ -187,11 +259,7 @@ class _RegisterPageState extends State<RegisterPage> {
                       validator: (value) {
                         final v = value?.trim() ?? '';
                         if (v.isEmpty) return 'Please enter your phone number.';
-                        final digitsOnly = v.replaceAll(
-                          RegExp(r'[\s\-\(\)]'),
-                          '',
-                        );
-                        if (digitsOnly.length < 9) {
+                        if (_phoneKey(v).length < 9) {
                           return 'Enter a valid phone number.';
                         }
                         return null;
@@ -199,13 +267,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     ),
                     const SizedBox(height: 14),
 
-                    Text(
-                      'Email',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: AppColors.body,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
+                    _label('Email', textTheme),
                     TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
@@ -222,13 +284,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     ),
                     const SizedBox(height: 14),
 
-                    Text(
-                      'Password',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: AppColors.body,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
+                    _label('Password', textTheme),
                     TextFormField(
                       controller: _passwordController,
                       obscureText: _obscurePassword,
@@ -260,13 +316,7 @@ class _RegisterPageState extends State<RegisterPage> {
                     ),
                     const SizedBox(height: 14),
 
-                    Text(
-                      'Confirm password',
-                      style: textTheme.labelMedium?.copyWith(
-                        color: AppColors.body,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
+                    _label('Confirm password', textTheme),
                     TextFormField(
                       controller: _confirmPasswordController,
                       obscureText: _obscureConfirmPassword,

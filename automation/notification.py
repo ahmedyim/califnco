@@ -1,13 +1,16 @@
 """
-Flexible notifications for Califnco.
+Califnco notifications.
 
 1. RULES: automatic notifications when data changes (new order, status change,
    service update, dealer approval). Add an entry to add a new notification.
 2. QUEUE: any document added to the 'notifications' collection is sent to the
    user in its 'userId' field, then marked delivered.
-Each message goes to the phone (FCM push) and the email (EmailJS) when available.
+3. INBOX: every message is saved to users/{uid}/notifications first, so the
+   in-app bell shows it even if the push or email fails.
 
-Started by app.py with start_listeners(), or run directly with: py order_notify.py
+Each message then goes to the phone (FCM push) and the email (EmailJS) when available.
+
+Started by app.py with start_listeners(), or run directly with: py notification.py
 """
 
 import logging
@@ -55,7 +58,7 @@ if _missing:
 if EMAILJS_TEMPLATE_ID and not EMAILJS_TEMPLATE_ID.startswith("template_"):
     log.warning("EMAILJS_TEMPLATE_ID should start with 'template_'. Check your .env.")
 
-# Initialize Firebase only once per process, so daily_post and order_notify can share it.
+# Initialize Firebase only once per process, so daily_post and notification can share it.
 if not firebase_admin._apps:
     firebase_admin.initialize_app(credentials.Certificate(str(SERVICE_ACCOUNT)))
 db = firestore.client()
@@ -168,13 +171,32 @@ def pick_template(rule, data):
     return template
 
 
+def save_inbox(user_id, title, body, extra):
+    """Keeps a copy of every message in the user's in-app notification list."""
+    db.collection("users").document(user_id).collection("notifications").add(
+        {
+            "title": title,
+            "body": body,
+            "read": False,
+            "extra": extra,
+            "createdAt": firestore.SERVER_TIMESTAMP,
+        }
+    )
+
+
 def send_push(token, title, body, extra):
     messaging.send(
         messaging.Message(
             token=token,
             notification=messaging.Notification(title=title, body=body),
             data={k: str(v) for k, v in extra.items()},
-            android=messaging.AndroidConfig(priority="high"),
+            android=messaging.AndroidConfig(
+                priority="high",
+                notification=messaging.AndroidNotification(
+                    channel_id="califnco_orders",
+                    notification_count=1,
+                ),
+            ),
         )
     )
 
@@ -215,9 +237,15 @@ def send_email(to_email, to_name, subject, message):
 
 
 def deliver(user_id, title, body, extra=None):
-    """Sends one message to a user on every channel they have."""
-    profile = db.collection("users").document(user_id).get().to_dict() or {}
+    """Saves to the inbox first, then sends push and email where available."""
     extra = extra or {}
+    profile = db.collection("users").document(user_id).get().to_dict() or {}
+
+    try:
+        save_inbox(user_id, title, body, extra)
+        log.info("Inbox -> %s: %s", user_id, title)
+    except Exception as e:
+        log.error("Inbox save failed for %s: %s", user_id, e)
 
     token = profile.get("fcmToken")
     if token:

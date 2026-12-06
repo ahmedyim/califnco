@@ -9,6 +9,8 @@ One process that:
 
 Schedule settings (automation/.env):
     SCHEDULE_MODE=daily | interval | cron
+    SCHEDULE_TZ=Africa/Nairobi           (time zone for all schedule times)
+
     SCHEDULE_TIME=09:00                  (daily)
     SCHEDULE_EVERY_MINUTES=1             (interval, pick one of the three)
     SCHEDULE_EVERY_HOURS=
@@ -29,7 +31,8 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+
 
 from pathlib import Path
 
@@ -42,8 +45,10 @@ log = logging.getLogger("app")
 
 POST_JOB_ID = "daily_post"
 SCHEDULE_MODE = os.getenv("SCHEDULE_MODE", "daily").strip().lower()
+SCHEDULE_TZ = os.getenv("SCHEDULE_TZ", "Asia/Kolkata").strip()
 
-scheduler = BackgroundScheduler(timezone="Asia/Kolkata")
+scheduler = BackgroundScheduler(timezone=SCHEDULE_TZ)
+
 listeners = []
 
 # Stops two daily posts from running at the same time (scheduler and /run-now).
@@ -78,11 +83,13 @@ def build_post_trigger():
         expr = os.getenv("SCHEDULE_CRON", "").strip()
         if not expr:
             raise SystemExit("SCHEDULE_MODE=cron needs SCHEDULE_CRON")
-        return CronTrigger.from_crontab(expr, timezone="Asia/Kolkata")
+
+        return CronTrigger.from_crontab(expr, timezone=SCHEDULE_TZ)
 
     # daily (default)
     hh, mm = os.getenv("SCHEDULE_TIME", "09:00").strip().split(":")
-    return CronTrigger(hour=int(hh), minute=int(mm), timezone="Asia/Kolkata")
+    return CronTrigger(hour=int(hh), minute=int(mm), timezone=SCHEDULE_TZ)
+
 
 
 def _now():
@@ -167,26 +174,34 @@ def status():
     """Shows the schedule, the last run and the current settings (no secrets)."""
     return {
         "schedule_mode": SCHEDULE_MODE,
+        "schedule_tz": SCHEDULE_TZ,
         "listeners": len(listeners),
         "next_post": next_post_time(),
         "post_busy": post_lock.locked(),
         "dry_run": daily_post.DRY_RUN,
-        "posts_per_run": daily_post.POSTS_PER_RUN,
+        "daily_post_target": daily_post.DAILY_POST_TARGET,
+        "post_gap_minutes": daily_post.POST_GAP_MINUTES,
         "post_mode": daily_post.POST_MODE,
         "whatsapp_enabled": daily_post.WHATSAPP_STATUS,
         "last_run": last_run,
     }
 
 
-@app.post("/run-now")
-def run_now():
-    """Runs the product post immediately. Keep DRY_RUN=1 while testing."""
+@app.post("/run-now", status_code=202)
+def run_now(background: BackgroundTasks):
+    """Starts the product post in the background and replies right away.
+
+    The post takes several minutes (1-minute gaps between products), so the
+    request does not wait for it. Check progress with GET /status.
+    Keep DRY_RUN=1 while testing.
+    """
     if post_lock.locked():
         raise HTTPException(status_code=409, detail="A post is already running.")
 
-    run_post_job("manual")
+    background.add_task(run_post_job, "manual")
     return {
-        "status": last_run["status"],
-        "error": last_run["error"],
+        "status": "started",
         "dry_run": daily_post.DRY_RUN,
+        "check_progress": "/status",
     }
+

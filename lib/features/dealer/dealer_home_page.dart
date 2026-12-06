@@ -1,9 +1,10 @@
-import 'package:califnco_water_app/features/home/daily_post_card.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
 import '../../services/cart_service.dart';
 import '../home/account_summary_card.dart';
+import '../home/daily_post_card.dart';
+import '../notifications/notification_bell.dart';
 
 class DealerHomePage extends StatelessWidget {
   const DealerHomePage({super.key, required this.uid, required this.onBrowse});
@@ -26,53 +27,13 @@ class DealerHomePage extends StatelessWidget {
                 .snapshots(),
             builder: (context, snapshot) {
               final data = snapshot.data?.data();
-              final name = data?['name'] as String? ?? 'Dealer';
+              final name =
+                  data?['name'] as String? ??
+                  data?['fullName'] as String? ??
+                  'Dealer';
               final territory = data?['address'] as String?;
 
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Dealer dashboard',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  Text(
-                    name,
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w700,
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                  if (territory != null && territory.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.location_on_outlined,
-                          size: 14,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            territory,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              );
+              return _DealerHeader(name: name, territory: territory, uid: uid);
             },
           ),
           const SizedBox(height: 16),
@@ -109,6 +70,84 @@ class DealerHomePage extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Greeting, territory, notification bell and avatar in one header row.
+class _DealerHeader extends StatelessWidget {
+  const _DealerHeader({
+    required this.name,
+    required this.territory,
+    required this.uid,
+  });
+
+  final String name;
+  final String? territory;
+  final String uid;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Dealer dashboard',
+                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+              ),
+              Text(
+                name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                ),
+              ),
+              if (territory != null && territory!.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.location_on_outlined,
+                      size: 14,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        territory!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        NotificationBell(uid: uid),
+        CircleAvatar(
+          radius: 18,
+          backgroundColor: scheme.primaryContainer,
+          child: Icon(
+            Icons.person_outline,
+            color: scheme.onPrimaryContainer,
+            size: 20,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -161,7 +200,6 @@ class _StatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: scheme.surface,
         borderRadius: BorderRadius.circular(14),
-        // Adds a subtle border in dark mode to make cards pop
         border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.2)),
       ),
       child: Column(
@@ -177,8 +215,7 @@ class _StatCard extends StatelessWidget {
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w700,
-              color: scheme
-                  .primary, // Primary color usually looks great in both modes
+              color: scheme.primary,
             ),
           ),
         ],

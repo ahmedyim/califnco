@@ -25,11 +25,16 @@ class PaymentResult {
 }
 
 class PaymentService {
-  /// Use PaymentMode.simulated until you have a Razorpay test Key ID.
+  /// Use PaymentMode.simulated if you need the offline checkout sheet.
   static const mode = PaymentMode.razorpay;
 
-  // Test Key ID only. Never put the Key Secret in the app.
-  static const _razorpayKeyId = 'rzp_test_U6OuKsxV4OK0Aa';
+  /// Test Key ID (public). Passed at build time, never hardcoded:
+  ///   flutter run --dart-define=RAZORPAY_KEY_ID=rzp_test_xxxx
+  /// The Key Secret must never be placed in the app.
+  static const _razorpayKeyId = String.fromEnvironment(
+    'RAZORPAY_KEY_ID',
+    defaultValue: '',
+  );
 
   Future<PaymentResult> pay(
     BuildContext context, {
@@ -67,6 +72,14 @@ class PaymentService {
     required int amountRupees,
     required String email,
   }) {
+    if (_razorpayKeyId.isEmpty) {
+      return Future.value(
+        const PaymentResult.failure(
+          'Razorpay key missing. Build with --dart-define=RAZORPAY_KEY_ID=rzp_test_...',
+        ),
+      );
+    }
+
     final completer = Completer<PaymentResult>();
     final razorpay = Razorpay();
 
@@ -78,6 +91,7 @@ class PaymentService {
 
     razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, (PaymentFailureResponse r) {
       if (!completer.isCompleted) {
+        // Covers failed payments and the user closing the checkout.
         completer.complete(
           PaymentResult.failure(r.message ?? 'Payment was not completed.'),
         );

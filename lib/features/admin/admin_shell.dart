@@ -6,6 +6,7 @@ import 'admin_dashboard_page.dart';
 import 'admin_dealers_page.dart';
 import 'admin_orders_page.dart';
 import 'admin_service_page.dart';
+import 'admin_customers_page.dart';
 
 class AdminShell extends StatefulWidget {
   const AdminShell({super.key});
@@ -17,7 +18,13 @@ class AdminShell extends StatefulWidget {
 class _AdminShellState extends State<AdminShell> {
   int _index = 0;
 
-  static const _titles = ['Dashboard', 'Orders', 'Dealers', 'Service desk'];
+  static const _titles = [
+    'Dashboard',
+    'Orders',
+    'Dealers',
+    'Customers',
+    'Service desk',
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +46,7 @@ class _AdminShellState extends State<AdminShell> {
           AdminDashboardPage(),
           AdminOrdersPage(),
           AdminDealersPage(),
+          AdminCustomersPage(),
           AdminServicePage(),
         ],
       ),
