@@ -73,8 +73,6 @@ logging.basicConfig(
 )
 log = logging.getLogger("daily_post")
 
-<<<<<<< HEAD
-=======
 
 # ---------------------------------------------------------------- helpers
 
@@ -84,7 +82,6 @@ def describe(e):
         return f"HTTP {e.response.status_code}: {e.response.text[:200]}"
     return f"{type(e).__name__}: {e}"
 
->>>>>>> final-project
 
 def get_db():
     """Returns the shared Firestore client. Firebase starts only once per process."""
@@ -93,10 +90,7 @@ def get_db():
             raise SystemExit("Missing automation/serviceAccount.json")
         firebase_admin.initialize_app(credentials.Certificate(str(SERVICE_ACCOUNT)))
     return fb_firestore.client()
-<<<<<<< HEAD
-=======
 
->>>>>>> final-project
 
 def enabled_channels():
     chans = []
